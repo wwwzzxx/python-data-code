@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Python代码编辑器 - 数据可视化</title>
+    <!-- 引入Pyodide和CodeMirror -->
+    <script src="https://cdn.jsdelivr.net/pyodide/v0.26.1/full/pyodide.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/dracula.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+        body {
+            background-color: #1e1e1e;
+            color: #fff;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .header {
+            padding: 1rem 2rem;
+            background-color: #252526;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            border-bottom: 1px solid #333;
+        }
+        .header h1 {
+            font-size: 1.2rem;
+            font-weight: 500;
+        }
+        .status {
+            color: #aaa;
+            font-size: 0.9rem;
+        }
+        .toolbar {
+            padding: 0.8rem 2rem;
+            background-color: #252526;
+            display: flex;
+            gap: 0.8rem;
+            border-bottom: 1px solid #333;
+        }
+        .toolbar button {
+            padding: 0.5rem 1rem;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            transition: background 0.2s;
+        }
+        .btn-clear {
+            background-color: #444;
+            color: #fff;
+        }
+        .btn-clear:hover {
+            background-color: #555;
+        }
+        .btn-format {
+            background-color: #444;
+            color: #fff;
+        }
+        .btn-format:hover {
+            background-color: #555;
+        }
+        .btn-reset {
+            background-color: #444;
+            color: #fff;
+        }
+        .btn-reset:hover {
+            background-color: #555;
+        }
+        .btn-run {
+            background-color: #007acc;
+            color: #fff;
+            margin-left: auto;
+        }
+        .btn-run:hover {
+            background-color: #0066aa;
+        }
+        .main-container {
+            flex: 1;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1px;
+            background-color: #333;
+        }
+        .editor-panel, .output-panel {
+            background-color: #1e1e1e;
+            display: flex;
+            flex-direction: column;
+        }
+        .panel-header {
+            padding: 0.8rem 1.5rem;
+            background-color: #252526;
+            border-bottom: 1px solid #333;
+            font-size: 0.95rem;
+            font-weight: 500;
+        }
+        .editor-wrapper {
+            flex: 1;
+            padding: 1rem;
+        }
+        .CodeMirror {
+            height: 100%;
+            font-size: 14px;
+            border-radius: 4px;
+        }
+        .output-wrapper {
+            flex: 1;
+            padding: 1rem;
+            overflow-y: auto;
+            background-color: #1e1e1e;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 13px;
+            line-height: 1.6;
+        }
+        .output-success {
+            color: #4ec9b0;
+        }
+        .output-error {
+            color: #f48771;
+        }
+        .loading {
+            color: #aaa;
+            font-style: italic;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>代码编辑器</h1>
+        <div class="status" id="status">Python环境初始化中...</div>
+    </div>
+    <div class="toolbar">
+        <button class="btn-clear" onclick="clearEditor()">清空</button>
+        <button class="btn-format" onclick="formatCode()">格式化</button>
+        <button class="btn-reset" onclick="resetDataset()">重置数据集代码</button>
+        <button class="btn-run" onclick="runCode()">▶ 运行代码</button>
+    </div>
+    <div class="main-container">
+        <div class="editor-panel">
+            <div class="panel-header">Python代码</div>
+            <div class="editor-wrapper">
+                <textarea id="codeEditor"></textarea>
+            </div>
+        </div>
+        <div class="output-panel">
+            <div class="panel-header">运行结果</div>
+            <div class="output-wrapper" id="outputPanel">
+                <div class="loading">等待运行代码...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let pyodide;
+        let editor;
+
+        // 初始化CodeMirror编辑器
+        editor = CodeMirror.fromTextArea(document.getElementById('codeEditor'), {
+            mode: 'python',
+            theme: 'dracula',
+            lineNumbers: true,
+            indentUnit: 4,
+            tabSize: 4,
+            indentWithTabs: false,
+            lineWrapping: true
+        });
+
+        // 默认数据集代码（你之前的用户行为数据生成代码）
+        const defaultCode = `import random
+import pandas as pd
+
+# 模拟用户行为数据生成
+user_ids = [f'user_{i}' for i in range(1, 101)]
+date_range = pd.date_range(start='2024-01-01', end='2024-01-31', freq='D')
+data = []
+
+for user_id in user_ids:
+    base_activity = random.uniform(30, 80)
+    for date in date_range:
+        # 添加随机波动
+        activity = max(0, min(100, base_activity + random.uniform(-20, 20)))
+        # 留存率（与活跃度正相关）
+        retention = min(1.0, activity / 100 * random.uniform(0.8, 1.2))
+        # 用户类型
+        user_type = random.choice(['新用户', '活跃用户', '流失用户'])
+        data.append({
+            'user_id': user_id,
+            'date': date,
+            'activity': round(activity, 2),
+            'retention': round(retention, 2),
+            'user_type': user_type
+        })
+
+# 创建DataFrame
+user_behavior_data = pd.DataFrame(data)
+
+print('用户行为数据集生成完成!')
+print(f'数据集形状: {user_behavior_data.shape}')
+print('前5行数据:')
+print(user_behavior_data.head())
+`;
+        editor.setValue(defaultCode);
+
+        // 初始化Pyodide环境
+        async function initPyodide() {
+            const statusEl = document.getElementById('status');
+            try {
+                statusEl.textContent = 'Python环境加载中...';
+                pyodide = await loadPyodide();
+                await pyodide.loadPackage(["pandas", "numpy"]);
+                statusEl.textContent = 'Python环境已就绪 ✅';
+            } catch (err) {
+                statusEl.textContent = 'Python环境加载失败 ❌';
+                console.error(err);
+            }
+        }
+
+        // 运行Python代码
+        async function runCode() {
+            if (!pyodide) {
+                alert('Python环境还在加载中，请稍等几秒再试');
+                return;
+            }
+            const code = editor.getValue();
+            const outputPanel = document.getElementById('outputPanel');
+            outputPanel.innerHTML = '<div class="loading">代码运行中...</div>';
+
+            try {
+                // 捕获stdout输出
+                pyodide.runPython(`
+                    import sys
+                    from io import StringIO
+                    sys.stdout = StringIO()
+                    sys.stderr = StringIO()
+                `);
+                // 执行用户代码
+                await pyodide.runPythonAsync(code);
+                // 获取输出
+                const stdout = pyodide.runPython("sys.stdout.getvalue()");
+                const stderr = pyodide.runPython("sys.stderr.getvalue()");
+                // 显示结果
+                let html = '';
+                if (stdout) {
+                    html += `<div class="output-success">${escapeHtml(stdout)}</div>`;
+                }
+                if (stderr) {
+                    html += `<div class="output-error">${escapeHtml(stderr)}</div>`;
+                }
+                outputPanel.innerHTML = html || '<div class="loading">无输出</div>';
+            } catch (err) {
+                outputPanel.innerHTML = `<div class="output-error">错误: ${escapeHtml(err.message)}</div>`;
+            }
+        }
+
+        // 辅助函数：HTML转义
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // 工具栏按钮功能
+        function clearEditor() {
+            editor.setValue('');
+            document.getElementById('outputPanel').innerHTML = '<div class="loading">等待运行代码...</div>';
+        }
+        function formatCode() {
+            // 简单格式化：自动缩进（可根据需要升级为black格式化）
+            const code = editor.getValue();
+            editor.setValue(code);
+            editor.autoFormatRange({line:0, ch:0}, {line:editor.lineCount()-1, ch:editor.getLine(editor.lineCount()-1).length});
+        }
+        function resetDataset() {
+            editor.setValue(defaultCode);
+            document.getElementById('outputPanel').innerHTML = '<div class="loading">等待运行代码...</div>';
+        }
+
+        // 页面加载时初始化
+        window.onload = initPyodide;
+    </script>
+</body>
+</html>
